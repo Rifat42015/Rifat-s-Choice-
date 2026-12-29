@@ -1,0 +1,342 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Rifat's Choice</title>
+  <style>
+    :root {
+      --bg: #0f1218;
+      --card: #181d27;
+      --text: #f3f6fa;
+      --muted: #9aa4b2;
+      --accent: #f5c518;
+      --border: #283040;
+      --ok: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
+    .container { max-width: 1050px; margin: 0 auto; }
+    header {
+      display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
+      margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
+    }
+    .brand { display: flex; align-items: center; gap: 10px; }
+    .logo {
+      background: var(--accent); color: #111; font-weight: 900; padding: 6px 10px;
+      border-radius: 8px; letter-spacing: .5px;
+    }
+    .status { font-size: 0.85rem; color: var(--muted); }
+    .row { display: flex; flex-wrap: wrap; gap: 8px; }
+    input, select, button {
+      padding: 10px 12px; border-radius: 8px; border: 1px solid var(--border);
+      background: #11151d; color: var(--text); font-size: 0.92rem;
+    }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); color: #111; font-weight: 700; border: none; }
+    .panel {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      padding: 14px; margin-bottom: 16px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border); border-radius: 12px;
+      overflow: hidden; display: flex; flex-direction: column;
+    }
+    .poster { width: 100%; height: 280px; object-fit: cover; background: #222938; }
+    .body { padding: 12px; display: flex; flex-direction: column; gap: 7px; flex: 1; }
+    .title { font-weight: 700; font-size: 1rem; }
+    .meta { color: var(--muted); font-size: 0.82rem; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .chip { font-size: 0.74rem; padding: 2px 7px; border-radius: 999px; background: #232b3b; color: #dbe2ea; }
+    .actions { display: flex; gap: 6px; margin-top: auto; flex-wrap: wrap; }
+    .actions button { flex: 1; padding: 7px; font-size: 0.8rem; }
+    .fav.active { background: var(--accent); color: #111; font-weight: 700; }
+    .watched.active { background: var(--ok); color: #09130c; font-weight: 700; border: none; }
+    .del { border-color: rgba(239,68,68,.5); color: #fca5a5; }
+    .tabs button.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 700; }
+    .hidden { display: none; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <div class="brand">
+        <span class="logo">RC</span>
+        <div>
+          <div style="font-size:1.25rem;font-weight:800;">Rifat's Choice</div>
+          <div class="status" id="syncStatus">Local Mode (Configure Cloud Sync in Settings)</div>
+        </div>
+      </div>
+      <div class="row">
+        <button type="button" id="syncNowBtn">Sync Now</button>
+        <button type="button" id="toggleSettingsBtn">Settings</button>
+      </div>
+    </header>
+
+    <section class="panel hidden" id="settingsPanel">
+      <div style="font-weight:700;margin-bottom:8px;">Cross-Device Cloud Sync (Firebase Realtime DB)</div>
+      <div class="row">
+        <input type="url" id="dbUrlInput" placeholder="https://YOUR-PROJECT.firebaseio.com" style="flex:2;min-width:260px;" />
+        <input type="text" id="roomInput" placeholder="Sync Room / Key (e.g. rifat-choice-2026)" style="flex:1;min-width:180px;" />
+        <button type="button" class="primary" id="saveSyncBtn">Save & Pull</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="row" style="margin-bottom:10px;">
+        <input type="search" id="searchQuery" placeholder="Search TV series via TVmaze..." style="flex:2;min-width:220px;" />
+        <button type="button" class="primary" id="searchBtn">Search</button>
+        <button type="button" id="openManualBtn">+ Manual Add</button>
+      </div>
+      <div class="grid" id="searchResults"></div>
+    </section>
+
+    <section class="panel hidden" id="manualPanel">
+      <form id="manualForm" class="row">
+        <input type="text" id="mTitle" placeholder="Title" required />
+        <select id="mType"><option value="Series">Series</option><option value="Movie">Movie</option></select>
+        <input type="text" id="mGenre" placeholder="Genres (e.g. Drama, Sci-Fi)" />
+        <input type="text" id="mRuntime" placeholder="Runtime (e.g. 52 min)" />
+        <input type="text" id="mSeasonsEp" placeholder="Seasons / Ep (e.g. S3 • 24 Ep)" />
+        <input type="url" id="mPoster" placeholder="Poster URL" />
+        <button type="submit" class="primary">Add</button>
+      </form>
+    </section>
+
+    <div class="row tabs" style="margin-bottom:12px;">
+      <button type="button" data-tab="watchlist" class="active">Watchlist</button>
+      <button type="button" data-tab="favorites">Favorites</button>
+      <button type="button" data-tab="watched">Watched</button>
+      <select id="genreFilter" style="margin-left:auto;">
+        <option value="">All Genres</option>
+      </select>
+    </div>
+
+    <div class="grid" id="libraryGrid"></div>
+  </div>
+
+  <script>
+    const LOCAL_ITEMS_KEY = 'rifats_choice_items_v1';
+    const LOCAL_CFG_KEY = 'rifats_choice_sync_v1';
+    const FALLBACK = 'data:image/svg+xml;utf8,' + encodeURIComponent(
+      '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="560"><rect width="400" height="560" fill="#1f2633"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#9aa4b2" font-size="22">No Poster</text></svg>'
+    );
+
+    let items = JSON.parse(localStorage.getItem(LOCAL_ITEMS_KEY) || '[]');
+    let cfg = JSON.parse(localStorage.getItem(LOCAL_CFG_KEY) || '{"dbUrl":"","room":"rifat-choice-main"}');
+    let activeTab = 'watchlist';
+    let genreFilter = '';
+
+    document.getElementById('dbUrlInput').value = cfg.dbUrl || '';
+    document.getElementById('roomInput').value = cfg.room || 'rifat-choice-main';
+
+    const setStatus = (msg) => { document.getElementById('syncStatus').textContent = msg; };
+
+    function saveLocal() {
+      localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(items));
+    }
+
+    function cloudEndpoint() {
+      if (!cfg.dbUrl) return null;
+      const base = cfg.dbUrl.replace(/\/+$/, '');
+      const room = encodeURIComponent((cfg.room || 'rifat-choice-main').trim());
+      return `${base}/rooms/${room}/items.json`;
+    }
+
+    async function pushCloud() {
+      const url = cloudEndpoint();
+      if (!url) return;
+      try {
+        setStatus('Pushing to cloud...');
+        const res = await fetch(url, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(items)
+        });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        setStatus('Synced with Cloud (' + new Date().toLocaleTimeString() + ')');
+      } catch (e) {
+        setStatus('Cloud push failed (saved locally)');
+      }
+    }
+
+    async function pullCloud() {
+      const url = cloudEndpoint();
+      if (!url) return;
+      try {
+        setStatus('Pulling from cloud...');
+        const res = await fetch(url);
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          items = data;
+          saveLocal();
+          renderLibrary();
+        }
+        setStatus('Synced with Cloud (' + new Date().toLocaleTimeString() + ')');
+      } catch (e) {
+        setStatus('Cloud pull failed (using local data)');
+      }
+    }
+
+    async function persistAndSync() {
+      saveLocal();
+      renderLibrary();
+      await pushCloud();
+    }
+
+    function renderGenres() {
+      const select = document.getElementById('genreFilter');
+      const set = new Set();
+      items.forEach(i => (i.genres || []).forEach(g => set.add(g)));
+      const current = select.value;
+      select.innerHTML = '<option value="">All Genres</option>' +
+        [...set].sort().map(g => `<option value="${esc(g)}">${esc(g)}</option>`).join('');
+      select.value = current;
+    }
+
+    function renderLibrary() {
+      renderGenres();
+      const grid = document.getElementById('libraryGrid');
+      const list = items.filter(i => {
+        if (activeTab === 'favorites' && !i.favorite) return false;
+        if (activeTab === 'watched' && !i.watched) return false;
+        if (activeTab === 'watchlist' && i.watched) return false;
+        if (genreFilter && !(i.genres || []).includes(genreFilter)) return false;
+        return true;
+      });
+
+      if (!list.length) {
+        grid.innerHTML = '<div class="meta">No items in this view.</div>';
+        return;
+      }
+
+      grid.innerHTML = list.map(item => `
+        <div class="card">
+          <img class="poster" src="${esc(item.poster || FALLBACK)}" alt="${esc(item.title)}" onerror="this.src='${FALLBACK}'" />
+          <div class="body">
+            <div class="title">${esc(item.title)}</div>
+            <div class="meta">${esc(item.type || 'Series')} • ${esc(item.runtime || 'N/A')} • ${esc(item.seasonsEp || 'N/A')}</div>
+            <div class="chips">${(item.genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
+            <div class="actions">
+              <button class="fav ${item.favorite ? 'active' : ''}" onclick="toggleField('${item.id}','favorite')">Fav</button>
+              <button class="watched ${item.watched ? 'active' : ''}" onclick="toggleField('${item.id}','watched')">Watched</button>
+              <button class="del" onclick="removeItem('${item.id}')">Del</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    async function searchTVmaze() {
+      const q = document.getElementById('searchQuery').value.trim();
+      if (!q) return;
+      const box = document.getElementById('searchResults');
+      box.innerHTML = '<div class="meta">Searching...</div>';
+      const res = await fetch('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(q));
+      const data = await res.json();
+      const top = data.slice(0, 8).map(d => d.show);
+      box.innerHTML = top.map((show, idx) => `
+        <div class="card">
+          <img class="poster" src="${esc(show.image?.medium || show.image?.original || FALLBACK)}" alt="${esc(show.name)}" onerror="this.src='${FALLBACK}'" />
+          <div class="body">
+            <div class="title">${esc(show.name)}</div>
+            <div class="meta">${show.runtime ? show.runtime + ' min' : 'N/A'} • ⭐ ${show.rating?.average || 'N/A'}</div>
+            <div class="chips">${(show.genres || []).slice(0,3).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
+            <div class="actions">
+              <button class="primary" onclick="addFromTVmaze(${idx})">+ Add</button>
+            </div>
+          </div>
+        </div>
+      `).join('');
+      window.__tvmazeCache = top;
+    }
+
+    window.addFromTVmaze = async (idx) => {
+      const show = (window.__tvmazeCache || [])[idx];
+      if (!show) return;
+      let seasonsEp = 'Fetching...';
+      try {
+        const epRes = await fetch(`https://api.tvmaze.com/shows/${show.id}/episodes`);
+        const eps = await epRes.json();
+        const maxSeason = eps.reduce((m, e) => Math.max(m, e.season || 0), 0);
+        seasonsEp = `S${maxSeason} • ${eps.length} Ep`;
+      } catch {
+        seasonsEp = 'Series';
+      }
+      items.unshift({
+        id: 'tv_' + show.id + '_' + Date.now(),
+        title: show.name,
+        type: 'Series',
+        runtime: show.runtime ? show.runtime + ' min' : 'N/A',
+        seasonsEp,
+        genres: show.genres || [],
+        poster: show.image?.original || show.image?.medium || '',
+        favorite: false,
+        watched: false,
+        updatedAt: Date.now()
+      });
+      await persistAndSync();
+    };
+
+    window.toggleField = async (id, field) => {
+      items = items.map(i => i.id === id ? { ...i, [field]: !i[field], updatedAt: Date.now() } : i);
+      await persistAndSync();
+    };
+
+    window.removeItem = async (id) => {
+      items = items.filter(i => i.id !== id);
+      await persistAndSync();
+    };
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    document.getElementById('searchBtn').addEventListener('click', searchTVmaze);
+    document.getElementById('searchQuery').addEventListener('keydown', e => { if (e.key === 'Enter') searchTVmaze(); });
+    document.getElementById('toggleSettingsBtn').addEventListener('click', () => document.getElementById('settingsPanel').classList.toggle('hidden'));
+    document.getElementById('openManualBtn').addEventListener('click', () => document.getElementById('manualPanel').classList.toggle('hidden'));
+    document.getElementById('saveSyncBtn').addEventListener('click', async () => {
+      cfg = {
+        dbUrl: document.getElementById('dbUrlInput').value.trim(),
+        room: document.getElementById('roomInput').value.trim() || 'rifat-choice-main'
+      };
+      localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify(cfg));
+      await pullCloud();
+    });
+    document.getElementById('syncNowBtn').addEventListener('click', pullCloud);
+    document.querySelectorAll('.tabs button[data-tab]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        activeTab = btn.dataset.tab;
+        document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        renderLibrary();
+      });
+    });
+    document.getElementById('genreFilter').addEventListener('change', e => { genreFilter = e.target.value; renderLibrary(); });
+    document.getElementById('manualForm').addEventListener('submit', async e => {
+      e.preventDefault();
+      items.unshift({
+        id: 'm_' + Date.now(),
+        title: document.getElementById('mTitle').value.trim(),
+        type: document.getElementById('mType').value,
+        genres: document.getElementById('mGenre').value.split(',').map(s => s.trim()).filter(Boolean),
+        runtime: document.getElementById('mRuntime').value.trim() || 'N/A',
+        seasonsEp: document.getElementById('mSeasonsEp').value.trim() || 'N/A',
+        poster: document.getElementById('mPoster').value.trim(),
+        favorite: false,
+        watched: false,
+        updatedAt: Date.now()
+      });
+      e.target.reset();
+      await persistAndSync();
+    });
+
+    renderLibrary();
+    if (cfg.dbUrl) pullCloud();
+  </script>
+</body>
+</html>
