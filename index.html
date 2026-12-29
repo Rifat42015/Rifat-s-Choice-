@@ -17,7 +17,7 @@
     }
     * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
     body { margin: 0; background: var(--bg); color: var(--text); padding: 16px; }
-    .container { max-width: 1050px; margin: 0 auto; }
+    .container { max-width: 1080px; margin: 0 auto; }
     header {
       display: flex; flex-wrap: wrap; gap: 10px; align-items: center; justify-content: space-between;
       margin-bottom: 16px; padding-bottom: 12px; border-bottom: 1px solid var(--border);
@@ -44,7 +44,7 @@
       background: var(--card); border: 1px solid var(--border); border-radius: 12px;
       overflow: hidden; display: flex; flex-direction: column;
     }
-    .poster { width: 100%; height: 280px; object-fit: cover; background: #222938; }
+    .poster { width: 100%; height: 290px; object-fit: cover; background: #222938; }
     .body { padding: 12px; display: flex; flex-direction: column; gap: 7px; flex: 1; }
     .title { font-weight: 700; font-size: 1rem; }
     .meta { color: var(--muted); font-size: 0.82rem; }
@@ -57,6 +57,7 @@
     .del { border-color: rgba(239,68,68,.5); color: #fca5a5; }
     .tabs button.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 700; }
     .hidden { display: none; }
+    .note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
   </style>
 </head>
 <body>
@@ -77,16 +78,25 @@
 
     <section class="panel hidden" id="settingsPanel">
       <div style="font-weight:700;margin-bottom:8px;">Cross-Device Cloud Sync (Firebase Realtime DB)</div>
-      <div class="row">
+      <div class="row" style="margin-bottom:10px;">
         <input type="url" id="dbUrlInput" placeholder="https://YOUR-PROJECT.firebaseio.com" style="flex:2;min-width:260px;" />
         <input type="text" id="roomInput" placeholder="Sync Room / Key (e.g. rifat-choice-2026)" style="flex:1;min-width:180px;" />
-        <button type="button" class="primary" id="saveSyncBtn">Save & Pull</button>
       </div>
+      <div style="font-weight:700;margin-bottom:8px;">TMDB API Key (for Movies & Series Search)</div>
+      <div class="row">
+        <input type="password" id="tmdbKeyInput" placeholder="Paste TMDB API Key (v3)" style="flex:2;min-width:260px;" />
+        <button type="button" class="primary" id="saveSyncBtn">Save Settings & Pull</button>
+      </div>
+      <div class="note">TMDB Key শুধু এই ডিভাইসের localStorage-এ সেভ হয়; Firebase URL ও Room দিয়ে ল্যাপটপ-APK ডেটা সিঙ্ক হয়।</div>
     </section>
 
     <section class="panel">
       <div class="row" style="margin-bottom:10px;">
-        <input type="search" id="searchQuery" placeholder="Search TV series via TVmaze..." style="flex:2;min-width:220px;" />
+        <select id="searchSource">
+          <option value="tmdb">TMDB (Movies & Series)</option>
+          <option value="tvmaze">TVmaze (Series)</option>
+        </select>
+        <input type="search" id="searchQuery" placeholder="Search e.g. Premalu, Inception, Dark..." style="flex:2;min-width:220px;" />
         <button type="button" class="primary" id="searchBtn">Search</button>
         <button type="button" id="openManualBtn">+ Manual Add</button>
       </div>
@@ -96,10 +106,10 @@
     <section class="panel hidden" id="manualPanel">
       <form id="manualForm" class="row">
         <input type="text" id="mTitle" placeholder="Title" required />
-        <select id="mType"><option value="Series">Series</option><option value="Movie">Movie</option></select>
-        <input type="text" id="mGenre" placeholder="Genres (e.g. Drama, Sci-Fi)" />
-        <input type="text" id="mRuntime" placeholder="Runtime (e.g. 52 min)" />
-        <input type="text" id="mSeasonsEp" placeholder="Seasons / Ep (e.g. S3 • 24 Ep)" />
+        <select id="mType"><option value="Movie">Movie</option><option value="Series">Series</option></select>
+        <input type="text" id="mGenre" placeholder="Genres (e.g. Comedy, Romance)" />
+        <input type="text" id="mRuntime" placeholder="Runtime (e.g. 156 min)" />
+        <input type="text" id="mSeasonsEp" placeholder="Seasons / Ep (e.g. Movie or S3 • 24 Ep)" />
         <input type="url" id="mPoster" placeholder="Poster URL" />
         <button type="submit" class="primary">Add</button>
       </form>
@@ -124,19 +134,26 @@
       '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="560"><rect width="400" height="560" fill="#1f2633"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#9aa4b2" font-size="22">No Poster</text></svg>'
     );
 
+    const TMDB_GENRES = {
+      28:'Action',12:'Adventure',16:'Animation',35:'Comedy',80:'Crime',99:'Documentary',
+      18:'Drama',10751:'Family',14:'Fantasy',36:'History',27:'Horror',10402:'Music',
+      9648:'Mystery',10749:'Romance',878:'Sci-Fi',10770:'TV Movie',53:'Thriller',
+      10752:'War',37:'Western',10759:'Action & Adventure',10762:'Kids',10763:'News',
+      10764:'Reality',10765:'Sci-Fi & Fantasy',10766:'Soap',10767:'Talk',10768:'War & Politics'
+    };
+
     let items = JSON.parse(localStorage.getItem(LOCAL_ITEMS_KEY) || '[]');
-    let cfg = JSON.parse(localStorage.getItem(LOCAL_CFG_KEY) || '{"dbUrl":"","room":"rifat-choice-main"}');
+    let cfg = JSON.parse(localStorage.getItem(LOCAL_CFG_KEY) || '{"dbUrl":"","room":"rifat-choice-main","tmdbKey":""}');
     let activeTab = 'watchlist';
     let genreFilter = '';
+    let searchCache = [];
 
     document.getElementById('dbUrlInput').value = cfg.dbUrl || '';
     document.getElementById('roomInput').value = cfg.room || 'rifat-choice-main';
+    document.getElementById('tmdbKeyInput').value = cfg.tmdbKey || '';
 
     const setStatus = (msg) => { document.getElementById('syncStatus').textContent = msg; };
-
-    function saveLocal() {
-      localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(items));
-    }
+    const saveLocal = () => localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(items));
 
     function cloudEndpoint() {
       if (!cfg.dbUrl) return null;
@@ -157,7 +174,7 @@
         });
         if (!res.ok) throw new Error('HTTP ' + res.status);
         setStatus('Synced with Cloud (' + new Date().toLocaleTimeString() + ')');
-      } catch (e) {
+      } catch {
         setStatus('Cloud push failed (saved locally)');
       }
     }
@@ -176,7 +193,7 @@
           renderLibrary();
         }
         setStatus('Synced with Cloud (' + new Date().toLocaleTimeString() + ')');
-      } catch (e) {
+      } catch {
         setStatus('Cloud pull failed (using local data)');
       }
     }
@@ -218,7 +235,7 @@
           <img class="poster" src="${esc(item.poster || FALLBACK)}" alt="${esc(item.title)}" onerror="this.src='${FALLBACK}'" />
           <div class="body">
             <div class="title">${esc(item.title)}</div>
-            <div class="meta">${esc(item.type || 'Series')} • ${esc(item.runtime || 'N/A')} • ${esc(item.seasonsEp || 'N/A')}</div>
+            <div class="meta">${esc(item.type || 'Movie')} • ${esc(item.runtime \vert{}\vert{} 'N/A')} •${esc(item.seasonsEp || 'N/A')}</div>
             <div class="chips">${(item.genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
             <div class="actions">
               <button class="fav ${item.favorite ? 'active' : ''}" onclick="toggleField('${item.id}','favorite')">Fav</button>
@@ -230,113 +247,52 @@
       `).join('');
     }
 
-    async function searchTVmaze() {
+    async function runSearch() {
       const q = document.getElementById('searchQuery').value.trim();
-      if (!q) return;
+      const source = document.getElementById('searchSource').value;
       const box = document.getElementById('searchResults');
+      if (!q) return;
+
       box.innerHTML = '<div class="meta">Searching...</div>';
-      const res = await fetch('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(q));
-      const data = await res.json();
-      const top = data.slice(0, 8).map(d => d.show);
-      box.innerHTML = top.map((show, idx) => `
-        <div class="card">
-          <img class="poster" src="${esc(show.image?.medium || show.image?.original || FALLBACK)}" alt="${esc(show.name)}" onerror="this.src='${FALLBACK}'" />
-          <div class="body">
-            <div class="title">${esc(show.name)}</div>
-            <div class="meta">${show.runtime ? show.runtime + ' min' : 'N/A'} • ⭐ ${show.rating?.average || 'N/A'}</div>
-            <div class="chips">${(show.genres || []).slice(0,3).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
-            <div class="actions">
-              <button class="primary" onclick="addFromTVmaze(${idx})">+ Add</button>
-            </div>
-          </div>
-        </div>
-      `).join('');
-      window.__tvmazeCache = top;
-    }
+      searchCache = [];
 
-    window.addFromTVmaze = async (idx) => {
-      const show = (window.__tvmazeCache || [])[idx];
-      if (!show) return;
-      let seasonsEp = 'Fetching...';
       try {
-        const epRes = await fetch(`https://api.tvmaze.com/shows/${show.id}/episodes`);
-        const eps = await epRes.json();
-        const maxSeason = eps.reduce((m, e) => Math.max(m, e.season || 0), 0);
-        seasonsEp = `S${maxSeason} • ${eps.length} Ep`;
-      } catch {
-        seasonsEp = 'Series';
-      }
-      items.unshift({
-        id: 'tv_' + show.id + '_' + Date.now(),
-        title: show.name,
-        type: 'Series',
-        runtime: show.runtime ? show.runtime + ' min' : 'N/A',
-        seasonsEp,
-        genres: show.genres || [],
-        poster: show.image?.original || show.image?.medium || '',
-        favorite: false,
-        watched: false,
-        updatedAt: Date.now()
-      });
-      await persistAndSync();
-    };
+        if (source === 'tmdb') {
+          const key = (cfg.tmdbKey || '').trim();
+          if (!key) {
+            box.innerHTML = '<div class="meta">TMDB API Key সেট করা নেই। উপরে Settings খুলে Key বসান, অথবা Source থেকে TVmaze বেছে নিন।</div>';
+            return;
+          }
+          const url = `https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(key)}&query=${encodeURIComponent(q)}&include_adult=false`; const res = await fetch(url); if (!res.ok) throw new Error('TMDB HTTP ' + res.status); const data = await res.json(); const filtered = (data.results \vert{}\vert{} []).filter(r => r.media_type === 'movie' \vert{}\vert{} r.media_type === 'tv').slice(0, 10);  searchCache = filtered.map(r => { const isMovie = r.media_type === 'movie'; const year = (r.release_date \vert{}\vert{} r.first_air_date \vert{}\vert{} '').slice(0, 4); return { source: 'tmdb', tmdbId: r.id, mediaType: isMovie ? 'Movie' : 'Series', title: isMovie ? r.title : r.name, year, rating: r.vote_average ? r.vote_average.toFixed(1) : 'N/A', genres: (r.genre_ids \vert{}\vert{} []).map(id => TMDB_GENRES[id]).filter(Boolean), poster: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : ''
+            };
+          });
+        } else {
+          const res = await fetch('https://api.tvmaze.com/search/shows?q=' + encodeURIComponent(q));
+          const data = await res.json();
+          searchCache = data.slice(0, 8).map(d => {
+            const show = d.show;
+            return {
+              source: 'tvmaze',
+              tvmazeId: show.id,
+              mediaType: 'Series',
+              title: show.name,
+              year: (show.premiered || '').slice(0, 4),
+              rating: show.rating?.average || 'N/A',
+              runtime: show.runtime ? show.runtime + ' min' : 'N/A',
+              genres: show.genres || [],
+              poster: show.image?.original || show.image?.medium || ''
+            };
+          });
+        }
 
-    window.toggleField = async (id, field) => {
-      items = items.map(i => i.id === id ? { ...i, [field]: !i[field], updatedAt: Date.now() } : i);
-      await persistAndSync();
-    };
+        if (!searchCache.length) {
+          box.innerHTML = '<div class="meta">No results found.</div>';
+          return;
+        }
 
-    window.removeItem = async (id) => {
-      items = items.filter(i => i.id !== id);
-      await persistAndSync();
-    };
-
-    function esc(s) {
-      return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
-    }
-
-    document.getElementById('searchBtn').addEventListener('click', searchTVmaze);
-    document.getElementById('searchQuery').addEventListener('keydown', e => { if (e.key === 'Enter') searchTVmaze(); });
-    document.getElementById('toggleSettingsBtn').addEventListener('click', () => document.getElementById('settingsPanel').classList.toggle('hidden'));
-    document.getElementById('openManualBtn').addEventListener('click', () => document.getElementById('manualPanel').classList.toggle('hidden'));
-    document.getElementById('saveSyncBtn').addEventListener('click', async () => {
-      cfg = {
-        dbUrl: document.getElementById('dbUrlInput').value.trim(),
-        room: document.getElementById('roomInput').value.trim() || 'rifat-choice-main'
-      };
-      localStorage.setItem(LOCAL_CFG_KEY, JSON.stringify(cfg));
-      await pullCloud();
-    });
-    document.getElementById('syncNowBtn').addEventListener('click', pullCloud);
-    document.querySelectorAll('.tabs button[data-tab]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        activeTab = btn.dataset.tab;
-        document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.remove('active'));
-        btn.classList.add('active');
-        renderLibrary();
-      });
-    });
-    document.getElementById('genreFilter').addEventListener('change', e => { genreFilter = e.target.value; renderLibrary(); });
-    document.getElementById('manualForm').addEventListener('submit', async e => {
-      e.preventDefault();
-      items.unshift({
-        id: 'm_' + Date.now(),
-        title: document.getElementById('mTitle').value.trim(),
-        type: document.getElementById('mType').value,
-        genres: document.getElementById('mGenre').value.split(',').map(s => s.trim()).filter(Boolean),
-        runtime: document.getElementById('mRuntime').value.trim() || 'N/A',
-        seasonsEp: document.getElementById('mSeasonsEp').value.trim() || 'N/A',
-        poster: document.getElementById('mPoster').value.trim(),
-        favorite: false,
-        watched: false,
-        updatedAt: Date.now()
-      });
-      e.target.reset();
-      await persistAndSync();
-    });
-
-    renderLibrary();
-    if (cfg.dbUrl) pullCloud();
-  </script>
-</body>
-</html>
+        box.innerHTML = searchCache.map((entry, idx) => `
+          <div class="card">
+            <img class="poster" src="${esc(entry.poster || FALLBACK)}" alt="${esc(entry.title)}" onerror="this.src='${FALLBACK}'" />
+            <div class="body">
+              <div class="title">${esc(entry.title)}</div>
+              <div class="meta">${esc(entry.mediaType)}${entry.year ?
