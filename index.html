@@ -56,7 +56,6 @@
     .watched.active { background: var(--ok); color: #09130c; font-weight: 700; border: none; }
     .del { border-color: rgba(239,68,68,.5); color: #fca5a5; }
     .tabs button.active { background: var(--accent); color: #111; border-color: var(--accent); font-weight: 700; }
-    .hidden { display: none; }
     .note { font-size: 0.8rem; color: var(--muted); margin-top: 8px; }
   </style>
 </head>
@@ -71,12 +70,12 @@
         </div>
       </div>
       <div class="row">
-        <button type="button" id="syncNowBtn">Sync Now</button>
-        <button type="button" id="toggleSettingsBtn">Settings</button>
+        <button type="button" onclick="pullCloud()">Sync Now</button>
+        <button type="button" onclick="togglePanel('settingsPanel')">Settings</button>
       </div>
     </header>
 
-    <section class="panel hidden" id="settingsPanel">
+    <section class="panel" id="settingsPanel" style="display: none;">
       <div style="font-weight:700;margin-bottom:8px;">Cross-Device Cloud Sync (Firebase Realtime DB)</div>
       <div class="row" style="margin-bottom:10px;">
         <input type="url" id="dbUrlInput" placeholder="https://YOUR-PROJECT.firebaseio.com" style="flex:2;min-width:260px;" />
@@ -84,10 +83,10 @@
       </div>
       <div style="font-weight:700;margin-bottom:8px;">TMDB API Key (for Movies & Series Search)</div>
       <div class="row">
-        <input type="password" id="tmdbKeyInput" placeholder="Paste TMDB API Key (v3)" style="flex:2;min-width:260px;" />
-        <button type="button" class="primary" id="saveSyncBtn">Save Settings & Pull</button>
+        <input type="text" id="tmdbKeyInput" placeholder="Paste TMDB API Key (v3)" style="flex:2;min-width:260px;" />
+        <button type="button" class="primary" onclick="saveSettings()">Save Settings & Pull</button>
       </div>
-      <div class="note">TMDB Key শুধু এই ডিভাইসের localStorage-এ সেভ হয়; Firebase URL ও Room দিয়ে ল্যাপটপ-APK ডেটা সিঙ্ক হয়।</div>
+      <div class="note">TMDB Key শুধু এই ডিভাইসে সেভ হয়; Firebase URL ও Room দিয়ে ল্যাপটপ-APK ডেটা সিঙ্ক হয়।</div>
     </section>
 
     <section class="panel">
@@ -96,15 +95,15 @@
           <option value="tmdb">TMDB (Movies & Series)</option>
           <option value="tvmaze">TVmaze (Series)</option>
         </select>
-        <input type="search" id="searchQuery" placeholder="Search e.g. Premalu, Inception, Dark..." style="flex:2;min-width:220px;" />
-        <button type="button" class="primary" id="searchBtn">Search</button>
-        <button type="button" id="openManualBtn">+ Manual Add</button>
+        <input type="search" id="searchQuery" placeholder="Search e.g. Premalu, Inception, Dark..." style="flex:2;min-width:220px;" onkeydown="if(event.key==='Enter') runSearch()" />
+        <button type="button" class="primary" onclick="runSearch()">Search</button>
+        <button type="button" onclick="togglePanel('manualPanel')">+ Manual Add</button>
       </div>
       <div class="grid" id="searchResults"></div>
     </section>
 
-    <section class="panel hidden" id="manualPanel">
-      <form id="manualForm" class="row">
+    <section class="panel" id="manualPanel" style="display: none;">
+      <form id="manualForm" class="row" onsubmit="handleManualAdd(event)">
         <input type="text" id="mTitle" placeholder="Title" required />
         <select id="mType"><option value="Movie">Movie</option><option value="Series">Series</option></select>
         <input type="text" id="mGenre" placeholder="Genres (e.g. Comedy, Romance)" />
@@ -116,10 +115,10 @@
     </section>
 
     <div class="row tabs" style="margin-bottom:12px;">
-      <button type="button" data-tab="watchlist" class="active">Watchlist</button>
-      <button type="button" data-tab="favorites">Favorites</button>
-      <button type="button" data-tab="watched">Watched</button>
-      <select id="genreFilter" style="margin-left:auto;">
+      <button type="button" data-tab="watchlist" class="active" onclick="switchTab(this, 'watchlist')">Watchlist</button>
+      <button type="button" data-tab="favorites" onclick="switchTab(this, 'favorites')">Favorites</button>
+      <button type="button" data-tab="watched" onclick="switchTab(this, 'watched')">Watched</button>
+      <select id="genreFilter" style="margin-left:auto;" onchange="renderLibrary()">
         <option value="">All Genres</option>
       </select>
     </div>
@@ -142,18 +141,40 @@
       10764:'Reality',10765:'Sci-Fi & Fantasy',10766:'Soap',10767:'Talk',10768:'War & Politics'
     };
 
-    let items = JSON.parse(localStorage.getItem(LOCAL_ITEMS_KEY) || '[]');
-    let cfg = JSON.parse(localStorage.getItem(LOCAL_CFG_KEY) || '{"dbUrl":"","room":"rifat-choice-main","tmdbKey":""}');
+    function safeLoad(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch {
+        return fallback;
+      }
+    }
+
+    function safeSave(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch {}
+    }
+
+    let items = safeLoad(LOCAL_ITEMS_KEY, []);
+    let cfg = safeLoad(LOCAL_CFG_KEY, { dbUrl: '', room: 'rifat-choice-main', tmdbKey: '' });
     let activeTab = 'watchlist';
-    let genreFilter = '';
     let searchCache = [];
 
     document.getElementById('dbUrlInput').value = cfg.dbUrl || '';
     document.getElementById('roomInput').value = cfg.room || 'rifat-choice-main';
     document.getElementById('tmdbKeyInput').value = cfg.tmdbKey || '';
 
-    const setStatus = (msg) => { document.getElementById('syncStatus').textContent = msg; };
-    const saveLocal = () => localStorage.setItem(LOCAL_ITEMS_KEY, JSON.stringify(items));
+    function togglePanel(id) {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.style.display = (el.style.display === 'none' || !el.style.display) ? 'block' : 'none';
+    }
+
+    function setStatus(msg) {
+      const el = document.getElementById('syncStatus');
+      if (el) el.textContent = msg;
+    }
 
     function cloudEndpoint() {
       if (!cfg.dbUrl) return null;
@@ -181,7 +202,10 @@
 
     async function pullCloud() {
       const url = cloudEndpoint();
-      if (!url) return;
+      if (!url) {
+        setStatus('Local Mode (Add Firebase URL in Settings to sync)');
+        return;
+      }
       try {
         setStatus('Pulling from cloud...');
         const res = await fetch(url);
@@ -189,7 +213,7 @@
         const data = await res.json();
         if (Array.isArray(data)) {
           items = data;
-          saveLocal();
+          safeSave(LOCAL_ITEMS_KEY, items);
           renderLibrary();
         }
         setStatus('Synced with Cloud (' + new Date().toLocaleTimeString() + ')');
@@ -198,10 +222,33 @@
       }
     }
 
+    async function saveSettings() {
+      cfg = {
+        dbUrl: document.getElementById('dbUrlInput').value.trim(),
+        room: document.getElementById('roomInput').value.trim() || 'rifat-choice-main',
+        tmdbKey: document.getElementById('tmdbKeyInput').value.trim()
+      };
+      safeSave(LOCAL_CFG_KEY, cfg);
+      togglePanel('settingsPanel');
+      setStatus('Settings saved!');
+      await pullCloud();
+    }
+
     async function persistAndSync() {
-      saveLocal();
+      safeSave(LOCAL_ITEMS_KEY, items);
       renderLibrary();
       await pushCloud();
+    }
+
+    function esc(s) {
+      return String(s || '').replace(/[&<>"']/g, m => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[m]));
+    }
+
+    function switchTab(btn, tab) {
+      activeTab = tab;
+      document.querySelectorAll('.tabs button[data-tab]').forEach(b => b.classList.remove('active'));
+      btn.classList.add('active');
+      renderLibrary();
     }
 
     function renderGenres() {
@@ -217,6 +264,7 @@
     function renderLibrary() {
       renderGenres();
       const grid = document.getElementById('libraryGrid');
+      const genreFilter = document.getElementById('genreFilter').value;
       const list = items.filter(i => {
         if (activeTab === 'favorites' && !i.favorite) return false;
         if (activeTab === 'watched' && !i.watched) return false;
@@ -235,12 +283,12 @@
           <img class="poster" src="${esc(item.poster || FALLBACK)}" alt="${esc(item.title)}" onerror="this.src='${FALLBACK}'" />
           <div class="body">
             <div class="title">${esc(item.title)}</div>
-            <div class="meta">${esc(item.type || 'Movie')} • ${esc(item.runtime \vert{}\vert{} 'N/A')} •${esc(item.seasonsEp || 'N/A')}</div>
+            <div class="meta">${esc(item.type || 'Movie')} • ${esc(item.runtime || 'N/A')} • ${esc(item.seasonsEp || 'N/A')}</div>
             <div class="chips">${(item.genres || []).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
             <div class="actions">
-              <button class="fav ${item.favorite ? 'active' : ''}" onclick="toggleField('${item.id}','favorite')">Fav</button>
-              <button class="watched ${item.watched ? 'active' : ''}" onclick="toggleField('${item.id}','watched')">Watched</button>
-              <button class="del" onclick="removeItem('${item.id}')">Del</button>
+              <button type="button" class="fav ${item.favorite ? 'active' : ''}" onclick="toggleField('${item.id}','favorite')">Fav</button>
+              <button type="button" class="watched ${item.watched ? 'active' : ''}" onclick="toggleField('${item.id}','watched')">Watched</button>
+              <button type="button" class="del" onclick="removeItem('${item.id}')">Del</button>
             </div>
           </div>
         </div>
@@ -260,10 +308,27 @@
         if (source === 'tmdb') {
           const key = (cfg.tmdbKey || '').trim();
           if (!key) {
-            box.innerHTML = '<div class="meta">TMDB API Key সেট করা নেই। উপরে Settings খুলে Key বসান, অথবা Source থেকে TVmaze বেছে নিন।</div>';
+            box.innerHTML = '<div class="meta">TMDB API Key সেট করা নেই। উপরে <b>Settings</b> খুলে Key বসান, অথবা Source থেকে TVmaze বেছে নিন।</div>';
             return;
           }
-          const url = `https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(key)}&query=${encodeURIComponent(q)}&include_adult=false`; const res = await fetch(url); if (!res.ok) throw new Error('TMDB HTTP ' + res.status); const data = await res.json(); const filtered = (data.results \vert{}\vert{} []).filter(r => r.media_type === 'movie' \vert{}\vert{} r.media_type === 'tv').slice(0, 10);  searchCache = filtered.map(r => { const isMovie = r.media_type === 'movie'; const year = (r.release_date \vert{}\vert{} r.first_air_date \vert{}\vert{} '').slice(0, 4); return { source: 'tmdb', tmdbId: r.id, mediaType: isMovie ? 'Movie' : 'Series', title: isMovie ? r.title : r.name, year, rating: r.vote_average ? r.vote_average.toFixed(1) : 'N/A', genres: (r.genre_ids \vert{}\vert{} []).map(id => TMDB_GENRES[id]).filter(Boolean), poster: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : ''
+          const url = `https://api.themoviedb.org/3/search/multi?api_key=${encodeURIComponent(key)}&query=${encodeURIComponent(q)}&include_adult=false`;
+          const res = await fetch(url);
+          if (!res.ok) throw new Error('TMDB HTTP ' + res.status);
+          const data = await res.json();
+          const filtered = (data.results || []).filter(r => r.media_type === 'movie' || r.media_type === 'tv').slice(0, 10);
+
+          searchCache = filtered.map(r => {
+            const isMovie = r.media_type === 'movie';
+            const year = (r.release_date || r.first_air_date || '').slice(0, 4);
+            return {
+              source: 'tmdb',
+              tmdbId: r.id,
+              mediaType: isMovie ? 'Movie' : 'Series',
+              title: isMovie ? r.title : r.name,
+              year,
+              rating: r.vote_average ? r.vote_average.toFixed(1) : 'N/A',
+              genres: (r.genre_ids || []).map(id => TMDB_GENRES[id]).filter(Boolean),
+              poster: r.poster_path ? `https://image.tmdb.org/t/p/w500${r.poster_path}` : ''
             };
           });
         } else {
@@ -295,4 +360,101 @@
             <img class="poster" src="${esc(entry.poster || FALLBACK)}" alt="${esc(entry.title)}" onerror="this.src='${FALLBACK}'" />
             <div class="body">
               <div class="title">${esc(entry.title)}</div>
-              <div class="meta">${esc(entry.mediaType)}${entry.year ?
+              <div class="meta">${esc(entry.mediaType)} ${entry.year ? '• ' + esc(entry.year) : ''} • ⭐ ${esc(entry.rating)}</div>
+              <div class="chips">${(entry.genres || []).slice(0,3).map(g => `<span class="chip">${esc(g)}</span>`).join('')}</div>
+              <div class="actions">
+                <button type="button" class="primary" onclick="addFromSearch(${idx})">+ Add</button>
+              </div>
+            </div>
+          </div>
+        `).join('');
+      } catch (err) {
+        box.innerHTML = `<div class="meta">Search failed: ${esc(err.message)}</div>`;
+      }
+    }
+
+    async function addFromSearch(idx) {
+      const entry = searchCache[idx];
+      if (!entry) return;
+
+      let runtime = entry.runtime || 'N/A';
+      let seasonsEp = entry.mediaType === 'Movie' ? 'Movie' : 'Fetching...';
+      let genres = entry.genres || [];
+
+      if (entry.source === 'tmdb' && cfg.tmdbKey) {
+        try {
+          const path = entry.mediaType === 'Movie' ? 'movie' : 'tv';
+          const res = await fetch(`https://api.themoviedb.org/3/${path}/${entry.tmdbId}?api_key=${encodeURIComponent(cfg.tmdbKey)}`);
+          if (res.ok) {
+            const detail = await res.json();
+            if (detail.genres?.length) genres = detail.genres.map(g => g.name);
+            if (entry.mediaType === 'Movie') {
+              runtime = detail.runtime ? detail.runtime + ' min' : 'N/A';
+              seasonsEp = 'Movie';
+            } else {
+              const epRun = Array.isArray(detail.episode_run_time) && detail.episode_run_time[0];
+              runtime = epRun ? epRun + ' min' : 'N/A';
+              seasonsEp = `S${detail.number_of_seasons || '?'} • ${detail.number_of_episodes || '?'} Ep`;
+            }
+          }
+        } catch {}
+      } else if (entry.source === 'tvmaze') {
+        try {
+          const epRes = await fetch(`https://api.tvmaze.com/shows/${entry.tvmazeId}/episodes`);
+          const eps = await epRes.json();
+          const maxSeason = eps.reduce((m, e) => Math.max(m, e.season || 0), 0);
+          seasonsEp = `S${maxSeason} • ${eps.length} Ep`;
+        } catch {
+          seasonsEp = 'Series';
+        }
+      }
+
+      items.unshift({
+        id: (entry.source === 'tmdb' ? 'tmdb_' : 'tv_') + Date.now(),
+        title: entry.title,
+        type: entry.mediaType,
+        runtime,
+        seasonsEp,
+        genres,
+        poster: entry.poster || '',
+        favorite: false,
+        watched: false,
+        updatedAt: Date.now()
+      });
+      await persistAndSync();
+    }
+
+    async function handleManualAdd(e) {
+      e.preventDefault();
+      items.unshift({
+        id: 'm_' + Date.now(),
+        title: document.getElementById('mTitle').value.trim(),
+        type: document.getElementById('mType').value,
+        genres: document.getElementById('mGenre').value.split(',').map(s => s.trim()).filter(Boolean),
+        runtime: document.getElementById('mRuntime').value.trim() || 'N/A',
+        seasonsEp: document.getElementById('mSeasonsEp').value.trim() || 'N/A',
+        poster: document.getElementById('mPoster').value.trim(),
+        favorite: false,
+        watched: false,
+        updatedAt: Date.now()
+      });
+      e.target.reset();
+      togglePanel('manualPanel');
+      await persistAndSync();
+    }
+
+    async function toggleField(id, field) {
+      items = items.map(i => i.id === id ? { ...i, [field]: !i[field], updatedAt: Date.now() } : i);
+      await persistAndSync();
+    }
+
+    async function removeItem(id) {
+      items = items.filter(i => i.id !== id);
+      await persistAndSync();
+    }
+
+    renderLibrary();
+    if (cfg.dbUrl) pullCloud();
+  </script>
+</body>
+</html>
